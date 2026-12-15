@@ -643,7 +643,7 @@ github.com/creachadair/msync/trigger
 # github.com/creachadair/taskgroup v0.14.4
 ## explicit; go 1.25.0
 github.com/creachadair/taskgroup
-# github.com/creack/pty v1.1.24
+# github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8
 ## explicit; go 1.18
 github.com/creack/pty
 # github.com/curioswitch/go-reassign v0.3.0
