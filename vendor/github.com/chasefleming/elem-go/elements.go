@@ -38,6 +38,11 @@ func Br(attrs attrs.Props) *Element {
 	return newElement("br", attrs)
 }
 
+// Wbr creates a <wbr> element. <wbr> is a void element, so it never has children.
+func Wbr(attrs attrs.Props) *Element {
+	return newElement("wbr", attrs)
+}
+
 // Blockquote creates a <blockquote> element.
 func Blockquote(attrs attrs.Props, children ...Node) *Element {
 	return newElement("blockquote", attrs, children...)
@@ -138,6 +143,18 @@ func B(attrs attrs.Props, children ...Node) *Element {
 	return newElement("b", attrs, children...)
 }
 
+// Bdi creates a <bdi> element, isolating a span of text whose directionality
+// may differ from the surrounding text.
+func Bdi(attrs attrs.Props, children ...Node) *Element {
+	return newElement("bdi", attrs, children...)
+}
+
+// Bdo creates a <bdo> element, overriding the current directionality of text
+// (its dir attribute is required for it to do anything useful).
+func Bdo(attrs attrs.Props, children ...Node) *Element {
+	return newElement("bdo", attrs, children...)
+}
+
 // U creates a <u> element.
 func U(attrs attrs.Props, children ...Node) *Element {
 	return newElement("u", attrs, children...)
@@ -235,6 +252,12 @@ func Img(attrs attrs.Props) *Element {
 	return newElement("img", attrs)
 }
 
+// Picture creates a <picture> element. Typical usage wraps zero or more
+// <source> children and a final <img> fallback.
+func Picture(attrs attrs.Props, children ...Node) *Element {
+	return newElement("picture", attrs, children...)
+}
+
 // ========== Head Elements ==========
 
 // Base creates a <base> element.
@@ -253,8 +276,16 @@ func Meta(attrs attrs.Props) *Element {
 }
 
 // Script creates a <script> element.
+// According to https://html.spec.whatwg.org/multipage/scripting.html#the-script-element, no tags or comments are allowed inside the <script> element.
+// Additionally, if the src attribute is present, children must be either empty or contain only script comments. However, the original version of this function
+// allowed the use of any number of arbitrary elements. This is left as-is for backwards compatibility.
 func Script(attrs attrs.Props, children ...Node) *Element {
-	return newElement("script", attrs, children...)
+	// Transform children to ScriptNodes to implement content escaping
+	scriptChildren := make([]Node, len(children))
+	for i := range children {
+		scriptChildren[i] = NewScriptNode(children[i])
+	}
+	return newElement("script", attrs, scriptChildren...)
 }
 
 // Style creates a <style> element.
@@ -299,6 +330,11 @@ func Nav(attrs attrs.Props, children ...Node) *Element {
 // Section creates a <section> element.
 func Section(attrs attrs.Props, children ...Node) *Element {
 	return newElement("section", attrs, children...)
+}
+
+// Search creates a <search> element.
+func Search(attrs attrs.Props, children ...Node) *Element {
+	return newElement("search", attrs, children...)
 }
 
 // Details creates a <details> element.
@@ -362,6 +398,17 @@ func NoScript(attrs attrs.Props, children ...Node) *Element {
 	return newElement("noscript", attrs, children...)
 }
 
+// Slot creates a <slot> element.
+func Slot(attrs attrs.Props, children ...Node) *Element {
+	return newElement("slot", attrs, children...)
+}
+
+// Template creates a <template> element. Its children are rendered inline
+// like any other element; the library does not treat its contents specially.
+func Template(attrs attrs.Props, children ...Node) *Element {
+	return newElement("template", attrs, children...)
+}
+
 // --- Semantic Text Content Elements ---
 
 // Abbr creates an <abbr> element.
@@ -384,6 +431,17 @@ func Data(attrs attrs.Props, children ...Node) *Element {
 	return newElement("data", attrs, children...)
 }
 
+// Del creates a <del> element, representing text that has been deleted
+// from a document.
+func Del(attrs attrs.Props, children ...Node) *Element {
+	return newElement("del", attrs, children...)
+}
+
+// Dfn creates a <dfn> element.
+func Dfn(attrs attrs.Props, children ...Node) *Element {
+	return newElement("dfn", attrs, children...)
+}
+
 // FigCaption creates a <figcaption> element.
 func FigCaption(attrs attrs.Props, children ...Node) *Element {
 	return newElement("figcaption", attrs, children...)
@@ -392,6 +450,12 @@ func FigCaption(attrs attrs.Props, children ...Node) *Element {
 // Figure creates a <figure> element.
 func Figure(attrs attrs.Props, children ...Node) *Element {
 	return newElement("figure", attrs, children...)
+}
+
+// Ins creates an <ins> element, representing text that has been inserted
+// into a document.
+func Ins(attrs attrs.Props, children ...Node) *Element {
+	return newElement("ins", attrs, children...)
 }
 
 // Kbd creates a <kbd> element.
@@ -407,6 +471,12 @@ func Mark(attrs attrs.Props, children ...Node) *Element {
 // Q creates a <q> element.
 func Q(attrs attrs.Props, children ...Node) *Element {
 	return newElement("q", attrs, children...)
+}
+
+// S creates an <s> element, rendering text with a strikethrough for content
+// that is no longer accurate or relevant.
+func S(attrs attrs.Props, children ...Node) *Element {
+	return newElement("s", attrs, children...)
 }
 
 // Samp creates a <samp> element.
@@ -449,6 +519,22 @@ func Rp(attrs attrs.Props, children ...Node) *Element {
 // Table creates a <table> element.
 func Table(attrs attrs.Props, children ...Node) *Element {
 	return newElement("table", attrs, children...)
+}
+
+// Caption creates a <caption> element.
+func Caption(attrs attrs.Props, children ...Node) *Element {
+	return newElement("caption", attrs, children...)
+}
+
+// Colgroup creates a <colgroup> element. Per the HTML spec, it takes either
+// a span attribute or <col> children, but not both.
+func Colgroup(attrs attrs.Props, children ...Node) *Element {
+	return newElement("colgroup", attrs, children...)
+}
+
+// Col creates a <col> element. <col> is a void element, so it never has children.
+func Col(attrs attrs.Props) *Element {
+	return newElement("col", attrs)
 }
 
 // THead creates a <thead> element.
@@ -501,6 +587,26 @@ func Video(attrs attrs.Props, children ...Node) *Element {
 // Source creates a <source> element.
 func Source(attrs attrs.Props, children ...Node) *Element {
 	return newElement("source", attrs, children...)
+}
+
+// Track creates a <track> element. <track> is a void element, so it never has children.
+func Track(attrs attrs.Props) *Element {
+	return newElement("track", attrs)
+}
+
+// Canvas creates a <canvas> element.
+func Canvas(attrs attrs.Props, children ...Node) *Element {
+	return newElement("canvas", attrs, children...)
+}
+
+// Embed creates an <embed> element. <embed> is a void element, so it never has children.
+func Embed(attrs attrs.Props) *Element {
+	return newElement("embed", attrs)
+}
+
+// Object creates an <object> element.
+func Object(attrs attrs.Props, children ...Node) *Element {
+	return newElement("object", attrs, children...)
 }
 
 // ========== Image Map Elements ==========

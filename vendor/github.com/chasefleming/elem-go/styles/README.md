@@ -14,7 +14,7 @@ The `styles` subpackage within `elem-go` offers enhanced functionality for CSS s
 - [Advanced Styling with `StyleManager`](#advanced-styling-with-stylemanager)
     - [Key Features of `StyleManager`](#key-features-of-stylemanager)
     - [Example: Implementing a Hover Effect](#example-implementing-a-hover-effect)
-    - [Detailed Usage](stylemanager/README.md)
+    - [Detailed Usage](STYLEMANAGER.md)
 
 ## Introduction
 
@@ -132,6 +132,15 @@ These functions return a string representation of the given value with the "em" 
 ```go
 emValue := styles.Em(2.5) // Returns "2.5em"
 remValue := styles.Rem(1.5) // Returns "1.5rem"
+```
+
+##### `Ch(value float64) string` and `Ex(value float64) string`
+
+These functions return a string representation of the given value with the "ch" (character advance) and "ex" (x-height) units, respectively.
+
+```go
+chValue := styles.Ch(2.5) // Returns "2.50ch"
+exValue := styles.Ex(1.5) // Returns "1.50ex"
 ```
 
 ##### `Pixels(value int) string`

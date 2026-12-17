@@ -2,7 +2,7 @@ package elem
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/chasefleming/elem-go/attrs"
@@ -92,7 +92,9 @@ func (n NoneNode) RenderWithOptions(opts RenderOptions) string {
 type TextNode string
 
 func (t TextNode) RenderTo(builder *strings.Builder, opts RenderOptions) {
-	builder.WriteString(EscapeNodeContents(string(t)))
+	// Stream the escaped text directly into the builder to avoid
+	// allocating an intermediate escaped string.
+	nodeContentReplacer.WriteString(builder, string(t))
 }
 
 func (t TextNode) Render() string {
@@ -115,6 +117,29 @@ func (r RawNode) Render() string {
 
 func (t RawNode) RenderWithOptions(opts RenderOptions) string {
 	return string(t)
+}
+
+type ScriptNode struct {
+	node Node
+}
+
+func NewScriptNode(node Node) ScriptNode {
+	return ScriptNode{node}
+}
+
+func (t ScriptNode) RenderTo(builder *strings.Builder, opts RenderOptions) {
+	scriptContents := EscapeScriptContents(t.node.Render())
+	builder.WriteString(scriptContents)
+}
+
+func (t ScriptNode) Render() string {
+	return t.RenderWithOptions(RenderOptions{})
+}
+
+func (t ScriptNode) RenderWithOptions(opts RenderOptions) string {
+	var builder strings.Builder
+	t.RenderTo(&builder, opts)
+	return builder.String()
 }
 
 type CdataNode string
@@ -175,16 +200,31 @@ func (e *Element) RenderTo(builder *strings.Builder, opts RenderOptions) {
 		builder.WriteString(e.Tag)
 	}
 
-	// Sort the keys for consistent order
-	keys := make([]string, 0, len(e.Attrs))
-	for k := range e.Attrs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	// Append the attributes to the builder
-	for _, k := range keys {
-		e.renderAttrTo(k, builder)
+	// Append the attributes to the builder in sorted order for consistent
+	// output. Elements with zero or one attribute skip the sort entirely.
+	switch len(e.Attrs) {
+	case 0:
+	case 1:
+		for k, v := range e.Attrs {
+			renderAttrTo(k, v, builder)
+		}
+	default:
+		// Use a stack-allocated array for typical attribute counts so
+		// sorting the keys doesn't allocate.
+		var keysArr [16]string
+		var keys []string
+		if len(e.Attrs) <= len(keysArr) {
+			keys = keysArr[:0]
+		} else {
+			keys = make([]string, 0, len(e.Attrs))
+		}
+		for k := range e.Attrs {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			renderAttrTo(k, e.Attrs[k], builder)
+		}
 	}
 
 	// If it's a void element, close it and return
@@ -212,29 +252,28 @@ func (e *Element) RenderTo(builder *strings.Builder, opts RenderOptions) {
 }
 
 // return string representation of given attribute with its value
-func (e *Element) renderAttrTo(attrName string, builder *strings.Builder) {
+func renderAttrTo(attrName, attrVal string, builder *strings.Builder) {
 	if _, exists := booleanAttrs[attrName]; exists {
 		// boolean attribute presents its name only if the value is "true"
-		if e.Attrs[attrName] == "true" {
+		if attrVal == "true" {
 			builder.WriteString(` `)
 			builder.WriteString(attrName)
 		}
 	} else {
-		// regular attribute has a name and a value
-		attrVal := e.Attrs[attrName]
-
-		// A necessary check to to avoid adding extra quotes around values that are already single-quoted
+		// A necessary check to avoid adding extra quotes around values that are already single-quoted
 		// An example is '{"quantity": 5}'
-		isSingleQuoted := strings.HasPrefix(attrVal, "'") && strings.HasSuffix(attrVal, "'")
+		isSingleQuoted := len(attrVal) >= 2 && strings.HasPrefix(attrVal, "'") && strings.HasSuffix(attrVal, "'")
 
 		builder.WriteString(` `)
 		builder.WriteString(attrName)
 		builder.WriteString(`=`)
-		if !isSingleQuoted {
+		if isSingleQuoted {
+			builder.WriteString(`'`)
+			singleQuoteAttrReplacer.WriteString(builder, attrVal[1:len(attrVal)-1])
+			builder.WriteString(`'`)
+		} else {
 			builder.WriteString(`"`)
-		}
-		builder.WriteString(attrVal)
-		if !isSingleQuoted {
+			doubleQuoteAttrReplacer.WriteString(builder, attrVal)
 			builder.WriteString(`"`)
 		}
 	}
@@ -244,8 +283,28 @@ func (e *Element) Render() string {
 	return e.RenderWithOptions(RenderOptions{})
 }
 
+// estimateSize walks the tree and returns an approximate rendered length,
+// used to preallocate the output buffer and avoid repeated growth copies.
+func (e *Element) estimateSize() int {
+	// Attributes are estimated at a flat average rather than iterated,
+	// since ranging over the map costs more than an occasional resize.
+	size := 2*len(e.Tag) + 5 + len(e.Attrs)*24
+	for _, child := range e.Children {
+		switch c := child.(type) {
+		case *Element:
+			size += c.estimateSize()
+		case TextNode:
+			size += len(c)
+		case RawNode:
+			size += len(c)
+		}
+	}
+	return size
+}
+
 func (e *Element) RenderWithOptions(opts RenderOptions) string {
 	var builder strings.Builder
+	builder.Grow(e.estimateSize())
 	e.RenderTo(&builder, opts)
 
 	if opts.StyleManager != nil {

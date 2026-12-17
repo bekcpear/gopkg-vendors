@@ -9,12 +9,10 @@
     "build": "vite build"
   },
   "devDependencies": {
-    "vite": "^6.4.1"
+    "vite": "^8.2.2"
   },
   "dependencies": {
-    "bootstrap": "^5.3.5",
-    "bootstrap-icons": "^1.12.1",
-    "plotly.js-cartesian-dist": "^3.3.0",
-    "tippy.js": "^6.3.7"
+    "bootstrap": "^5.3.8",
+    "plotly.js-cartesian-dist": "^4.0.0"
   }
 }

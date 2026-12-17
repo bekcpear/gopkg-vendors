@@ -1,5 +1,4 @@
-// Package statsviz allows visualizing Go runtime metrics data in real time in
-// your browser.
+// Package statsviz allows visualizing Go [runtime/metrics] data in real time.
 //
 // Register Statsviz HTTP handlers with your server's [http.ServeMux]
 // (preferred method):
@@ -217,9 +216,8 @@ func TimeseriesPlot(tsp TimeSeriesPlot) Option {
 // interface HTML page. By default, the handler is served at the path specified
 // by the root. Use [WithRoot] to change the path.
 func (s *Server) Index() http.HandlerFunc {
-	prefix := s.root + "/"
 	dist := http.FileServerFS(static.Assets())
-	return http.StripPrefix(prefix, dist).ServeHTTP
+	return http.StripPrefix(s.root+"/", dist).ServeHTTP
 }
 
 func parseBoolEnv(name string) bool {

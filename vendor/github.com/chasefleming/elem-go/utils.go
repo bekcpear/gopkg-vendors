@@ -1,6 +1,9 @@
 package elem
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // nodeContentReplacer handles escaping of HTML special characters in text nodes
 // note that single and double quotes (', ") do not need escaping in HTML5 text nodes
@@ -18,6 +21,24 @@ var commentContentsReplacer = strings.NewReplacer(
 	"--!>", "--!&gt;",
 )
 
+// doubleQuoteAttrReplacer handles escaping of HTML special characters in double-quoted attribute values.
+// Note that single quotes (') do not need escaping inside double-quoted attributes in HTML5.
+var doubleQuoteAttrReplacer = strings.NewReplacer(
+	"&", "&amp;",
+	`"`, "&quot;",
+	"<", "&lt;",
+	">", "&gt;",
+)
+
+// singleQuoteAttrReplacer handles escaping of HTML special characters in single-quoted attribute values.
+// Note that double quotes (") do not need escaping inside single-quoted attributes in HTML5.
+var singleQuoteAttrReplacer = strings.NewReplacer(
+	"&", "&amp;",
+	`'`, "&#39;",
+	"<", "&lt;",
+	">", "&gt;",
+)
+
 // If conditionally renders one of the provided elements based on the condition
 func If[T any](condition bool, ifTrue, ifFalse T) T {
 	if condition {
@@ -28,7 +49,12 @@ func If[T any](condition bool, ifTrue, ifFalse T) T {
 
 // TransformEach maps a slice of items to a slice of Elements using the provided function
 func TransformEach[T any](items []T, fn func(T) Node) []Node {
-	var nodes []Node
+	// Return nil for empty input to match the historical behavior of the
+	// unallocated slice; only preallocate when there are items to hold.
+	if len(items) == 0 {
+		return nil
+	}
+	nodes := make([]Node, 0, len(items))
 	for _, item := range items {
 		nodes = append(nodes, fn(item))
 	}
@@ -65,5 +91,15 @@ func EscapeCommentContents(s string) string {
 		s = s[:len(s)-3] + "&lt;!-"
 	}
 
+	return s
+}
+
+// scriptContentsRegexp matches <script and </script case-insensitively
+var scriptContentsRegexp = regexp.MustCompile(`(?i)<(/?)(script)`)
+
+// EscapeScriptContents escapes the contents of a script node according to https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements
+func EscapeScriptContents(s string) string {
+	s = strings.ReplaceAll(s, `<!--`, `\x3C!--`)
+	s = scriptContentsRegexp.ReplaceAllString(s, `\x3C$1$2`)
 	return s
 }
