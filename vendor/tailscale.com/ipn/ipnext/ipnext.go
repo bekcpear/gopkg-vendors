@@ -22,7 +22,6 @@ import (
 	"tailscale.com/tsd"
 	"tailscale.com/tstime"
 	"tailscale.com/types/dnstype"
-	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
 	"tailscale.com/types/mapx"
 	"tailscale.com/types/netmap"
@@ -444,6 +443,10 @@ type Hooks struct {
 	// changes, including changing to nothing (an invalid view).
 	OnSelfChange feature.Hooks[func(tailcfg.NodeView)]
 
+	// OnPacketFilterChange is called with LocalBackend.mu held after a new packet
+	// filter is installed, including when the netmap is cleared.
+	OnPacketFilterChange feature.Hooks[func()]
+
 	// MutateNotifyLocked is called to optionally mutate the provided Notify
 	// before sending it to the IPN bus. It is called with LocalBackend.mu held.
 	MutateNotifyLocked feature.Hooks[func(*ipn.Notify)]
@@ -466,9 +469,10 @@ type Hooks struct {
 	// See [filter.Filter] for details on how these hooks are invoked.
 	Filter FilterHooks
 
-	// ExtraWireGuardAllowedIPs is called with a sequence of peers whose
-	// extra AllowedIPs the caller wants (re)computed, and returns
-	// prefixes to append to those peers' AllowedIPs, keyed by node ID.
+	// ExtraWireGuardAllowedIPs is called with a sequence of the node IDs
+	// of peers whose extra AllowedIPs the caller wants (re)computed, and
+	// returns prefixes to append to those peers' AllowedIPs, keyed by
+	// node ID.
 	//
 	// The sequence is not necessarily all peers: callers may pass any
 	// subset (such as only the peers changed by a netmap delta), and
@@ -500,7 +504,7 @@ type Hooks struct {
 	// TODO(#17858): This hook may not be needed and can possibly be replaced by
 	// new hooks that fit into the new architecture that make use of new
 	// WireGuard APIs.
-	ExtraWireGuardAllowedIPs feature.Hook[func(peers iter.Seq2[tailcfg.NodeID, key.NodePublic]) map[tailcfg.NodeID][]netip.Prefix]
+	ExtraWireGuardAllowedIPs feature.Hook[func(peers iter.Seq[tailcfg.NodeID]) map[tailcfg.NodeID][]netip.Prefix]
 
 	// ExtraRouterConfigRoutes returns a view of prefixes to append to [router.Config.Routes].
 	//

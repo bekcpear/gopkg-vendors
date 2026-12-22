@@ -116,7 +116,7 @@ func (peer *Peer) SendPriorityMessage() {
 		return
 	}
 	keypair := peer.keypairs.Current()
-	if keypair == nil || keypair.sendNonce.Load() >= RejectAfterMessages || time.Since(keypair.created) >= RejectAfterTime {
+	if keypair == nil || keypair.sendNonce.Load() >= RejectAfterMessages || keypair.age() >= RejectAfterTime {
 		// SendStagedPackets initializes a handshake when the keypair is invalid,
 		// but we explicitly avoid that here. A priority message is only intended
 		// to flow around symmetric session establishment, but it should never
@@ -189,8 +189,6 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
 	peer.handshake.lastSentHandshake = time.Now()
 	peer.handshake.mutex.Unlock()
 
-	peer.device.log.Verbosef("%v - Sending handshake initiation", peer)
-
 	msg, err := peer.device.CreateMessageInitiation(peer)
 	if err != nil {
 		if err != errPeerStopped {
@@ -198,9 +196,16 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
 		}
 		return err
 	}
+	handshakeType := ""
 	if msg.HasKEM {
+		if isRetry {
+			handshakeType = " (hybrid, retry)"
+		} else {
+			handshakeType = " (hybrid)"
+		}
 		msg.IsRetry = isRetry
 	}
+	peer.device.log.Verbosef("%v - Sending handshake initiation%s", peer, handshakeType)
 
 	sz := MessageInitiationSize
 	if msg.HasKEM {
@@ -241,8 +246,6 @@ func (peer *Peer) SendHandshakeResponse(isRetry bool) error {
 	peer.handshake.lastSentHandshake = time.Now()
 	peer.handshake.mutex.Unlock()
 
-	peer.device.log.Verbosef("%v - Sending handshake response", peer)
-
 	response, err := peer.device.CreateMessageResponse(peer)
 	if err != nil {
 		if err != errPeerStopped {
@@ -250,9 +253,16 @@ func (peer *Peer) SendHandshakeResponse(isRetry bool) error {
 		}
 		return err
 	}
+	handshakeType := ""
 	if response.HasKEM {
+		if isRetry {
+			handshakeType = " (hybrid, retry)"
+		} else {
+			handshakeType = " (hybrid)"
+		}
 		response.IsRetry = isRetry
 	}
+	peer.device.log.Verbosef("%v - Sending handshake response%s", peer, handshakeType)
 
 	sz := MessageResponseSize
 	if response.HasKEM {
@@ -269,7 +279,7 @@ func (peer *Peer) SendHandshakeResponse(isRetry bool) error {
 		return err
 	}
 
-	peer.timersSessionDerived()
+	peer.timersSessionDerived(response.HasKEM)
 	peer.timersAnyAuthenticatedPacketTraversal()
 	peer.timersAnyAuthenticatedPacketSent()
 
@@ -313,7 +323,7 @@ func (peer *Peer) keepKeyFreshSending() {
 	}
 	txHandshake := peer.handshakeOnUserSend.Load()
 	nonce := keypair.sendNonce.Load()
-	if txHandshake || nonce > RekeyAfterMessages || (keypair.isInitiator && time.Since(keypair.created) > RekeyAfterTime) {
+	if txHandshake || nonce > RekeyAfterMessages || (keypair.isInitiator && keypair.age() > RekeyAfterTime) {
 		peer.SendHandshakeInitiation(false)
 	}
 }
@@ -561,7 +571,7 @@ top:
 	}
 
 	keypair := peer.keypairs.Current()
-	if keypair == nil || keypair.sendNonce.Load() >= RejectAfterMessages || time.Since(keypair.created) >= RejectAfterTime {
+	if keypair == nil || keypair.sendNonce.Load() >= RejectAfterMessages || keypair.age() >= RejectAfterTime {
 		peer.queue.nonceMu.Unlock()
 		peer.SendHandshakeInitiation(false)
 		return

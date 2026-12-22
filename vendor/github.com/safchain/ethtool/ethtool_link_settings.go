@@ -3,6 +3,7 @@ package ethtool
 import (
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 	"syscall"
@@ -73,7 +74,7 @@ func (e *Ethtool) GetLinkSettings(intf string) (*LinkSettings, error) {
 	// Provide the maximum expected nwords based on our constant
 	req.Settings.LinkModeMasksNwords = int8(MAX_LINK_MODE_MASK_NWORDS)
 
-	err := e.ioctl(intf, uintptr(unsafe.Pointer(&req)))
+	err := e.ioctl(intf, unsafe.Pointer(&req))
 	fallbackReason := ""
 
 	var errno syscall.Errno
@@ -87,7 +88,7 @@ func (e *Ethtool) GetLinkSettings(intf string) (*LinkSettings, error) {
 		switch {
 		case nwords <= 0 || nwords > MAX_LINK_MODE_MASK_NWORDS:
 			// Sub-case 2a: Invalid nwords -> fallback
-			fmt.Printf("Warning: GLINKSETTINGS succeeded but returned invalid nwords (%d), attempting fallback to GSET\n", nwords)
+			log.Printf("Warning: GLINKSETTINGS succeeded but returned invalid nwords (%d), attempting fallback to GSET\n", nwords)
 			fallbackReason = "invalid nwords from GLINKSETTINGS"
 		case 3*nwords > len(req.Masks):
 			// Sub-case 2b: Buffer too small -> error
@@ -136,7 +137,7 @@ func (e *Ethtool) SetLinkSettings(intf string, settings *LinkSettings) error {
 	checkReq.Settings.Cmd = ETHTOOL_GLINKSETTINGS
 	checkReq.Settings.LinkModeMasksNwords = int8(MAX_LINK_MODE_MASK_NWORDS)
 
-	errGLinkSettings := e.ioctl(intf, uintptr(unsafe.Pointer(&checkReq)))
+	errGLinkSettings := e.ioctl(intf, unsafe.Pointer(&checkReq))
 	canUseGLinkSettings := false
 	nwords := 0
 
@@ -178,7 +179,7 @@ func (e *Ethtool) SetLinkSettings(intf string, settings *LinkSettings) error {
 		copy(setReq.Masks[0*nwords:1*nwords], zeroMaskSupported)
 		copy(setReq.Masks[2*nwords:3*nwords], zeroMaskLp)
 
-		if err := e.ioctl(intf, uintptr(unsafe.Pointer(&setReq))); err != nil {
+		if err := e.ioctl(intf, unsafe.Pointer(&setReq)); err != nil {
 			return fmt.Errorf("ETHTOOL_SLINKSETTINGS ioctl failed: %w", err)
 		}
 		return nil
@@ -246,7 +247,7 @@ func buildLinkModeMask(modes []string, nwords int) []uint32 {
 			if wordIndex < nwords {
 				mask[wordIndex] |= 1 << bitInWord
 			} else {
-				fmt.Printf("Warning: Link mode '%s' (bit %d) exceeds device's mask size (%d words)\n", modeName, info.bitIndex, nwords)
+				log.Printf("Warning: Link mode '%s' (bit %d) exceeds device's mask size (%d words)\n", modeName, info.bitIndex, nwords)
 			}
 		} else {
 			// Check if the user provided a non-speed mode name - ignore it for the mask, maybe warn?
@@ -258,7 +259,7 @@ func buildLinkModeMask(modes []string, nwords int) []uint32 {
 				}
 			}
 			if !isKnownNonSpeed {
-				fmt.Printf("Warning: Unknown link mode '%s' specified for mask building\n", modeName)
+				log.Printf("Warning: Unknown link mode '%s' specified for mask building\n", modeName)
 			} // Silently ignore known non-speed modes like Autoneg, TP, Pause for the mask
 		}
 	}

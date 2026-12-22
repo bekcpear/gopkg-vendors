@@ -1,0 +1,173 @@
+## [Unreleased]
+
+### Changed
+
+- `bart.Table` is reimplemented with **internal path compression**: a node
+  may hang directly below an ancestor several levels up, the skipped octets
+  are stored on the edge. Long common paths, e.g. IPv6 host routes or
+  IPv4-mapped IPv6 prefixes, no longer create chains of nodes; there are
+  never more nodes than prefixes. The structure is canonical, independent
+  of the order of the updates. Lookups are as fast as before or faster,
+  much faster on long paths; persistent updates allocate much less.
+- `bart.Lite` is a thin wrapper around `Table[struct{}]` now: the same trie
+  with internal path compression, an API without values. On real tables it
+  needs somewhat more memory than before; on long common paths, e.g. IPv6
+  host routes, it needs much less memory and is much faster.
+- `AllSorted`, `Subnets` and `Fprint` order the prefixes of a node with a
+  precomputed rank table instead of sorting, about 30% faster.
+- `All` and `Equal` read the items of a node directly instead of looking up
+  each one by its index, and `All` passes the yield of the caller straight
+  to the walk: `All` about 17% faster for `Table` and 15% for `Lite`, `Equal`
+  about 15% faster, still without allocations.
+- All tables now use a rank cache in the sparse arrays of their nodes, so that
+  finding a child or a prefix in a node needs one popcount instead of four.
+  This replaces the per-node cache of `bart.Fast`.
+- `Lookup`, `LookupPrefix` and `LookupPrefixLPM` walk down the trie once,
+  without a stack of the nodes passed and without walking back. Each node
+  keeps a bitset of the octets its prefixes cover, so a node on the way is
+  asked with one bit whether it holds a match; only the deepest such node
+  is remembered, and its prefixes give the longest match at the end.
+  `Contains` asks the same bit. Faster, most of all for addresses without
+  a match and on long IPv6 paths.
+- A leaf stores its prefix as address bits and length instead of a
+  `netip.Prefix`: no pointer in the leaf, fewer bytes, and a lookup
+  compares it with the octets of the address it already holds.
+- A trie node is 160 bytes instead of 112: the rank cache in each of its
+  two sparse arrays and the bitset of the covered octets.
+- `Equal` and `AggregatePersist` decide on the type `T` whether values are
+  compared with an `Equal(T) bool` method or with `==`, as `Clone` does,
+  not on the dynamic type of each stored value. For an interface type
+  `T`, e.g. `Table[any]`, it is always `==` now.
+- In place updates (`Insert`, `Delete`, `Modify`, `Union`,
+  `Difference`) of a `Table` or `Lite` that was copied by value panic
+  now, instead of silently changing the nodes of the original too. A `Txn` panics on any use of a copy. See
+  "Copies" in the documentation of `Table` and `Txn`.
+- An update of the table or transaction from inside a `Modify` callback
+  (`Insert`, `Delete`, `Modify`, `Union`, `Difference`, and `Commit` for
+  a `Txn`)
+  panics now. Before, it could lose the entry or corrupt the trie, because
+  `Modify` stored at the position it had found before the callback. Reads
+  in the callback stay allowed.
+
+### Breaking changes in `bart.Table` (and `bart.Fast`)
+
+- `Modify` has a new callback signature: the callback returns
+  `(value, bart.Op)` with `OpKeep`, `OpStore` or `OpDelete` instead of
+  `(value, del bool)`, and `Modify` returns the value and existence after
+  the operation. `OpKeep` also covers "leave an existing prefix
+  unchanged", which the delete flag couldn't express.
+- `ModifyPersist` returns `(*Table[T], value, exists)` and returns the
+  receiver for `OpKeep` without copying anything.
+- **Values are never cloned implicitly.** Persistent updates, `Union` and
+  `UnionPersist` share the values between the tables, the callbacks of
+  `ModifyPersist` and `Txn.Modify` get the stored value itself. If the
+  value type contains pointers, slices or maps, don't change a stored value
+  in place; return or store a new value, e.g. `old.Clone()` with the change
+  applied. A callback that changed the old value in place, relying on the
+  former implicit clone, now changes older versions as well and races with
+  their readers. Only `Clone` still uses a `Clone` method of the value
+  type, for its deep copy.
+- `Fprint` and `String` use a new format: a header per IP version with the
+  prefix count, values after an arrow. Characters in a value that aren't
+  printable are escaped as in a Go string literal (`\n`, `\t`, `\x1b`, ...),
+  so a value stays on its line and can't send escape sequences to a
+  terminal.
+- Removed: `MarshalText`, `MarshalJSON`, `DumpList4` and `DumpList6`. Use
+  `Fprint` for a tree diagram and `AllSorted` for an ordered list.
+
+### Breaking changes in `bart.Lite`
+
+- `Aggregate()` is replaced by `AggregatePersist() *Lite`: it returns the
+  aggregated table and leaves the receiver unchanged, sharing all unchanged
+  nodes with it; if nothing can be aggregated, it returns the receiver
+  itself. Replace `l.Aggregate()` by `l = l.AggregatePersist()`.
+
+- `Fprint` uses the new format of `Table.Fprint`.
+- Removed: `MarshalText`, `MarshalJSON`, `DumpList4`, `DumpList6` and the
+  type `DumpListNode`. Use `Fprint` for a tree diagram and `AllSorted` for
+  an ordered list.
+
+### Added
+
+- `Table.DifferencePersist` returns a table without the addresses of
+  another, e.g. a routing table minus bogons: every other address looks
+  up the same value as before. A prefix covering prefixes of the other is
+  split into the smallest set of prefixes around them, each part gets the
+  value of the longest prefix covering it. The new table shares the
+  untouched nodes. It works prefix by prefix of the other table, its
+  cost grows with that table and the prefixes of the receiver inside it,
+  not with the size of the receiver: a full routing table minus a
+  thousand prefixes takes a few ms. `Table.Difference` does the
+  same in place, and
+  `Lite.DifferencePersist` and `Lite.Difference` for access lists, e.g.
+  allowed minus denied networks.
+- `Table.Txn` starts a transaction (`bart.Txn`) for batches of updates:
+  `Insert`, `Delete`, `Modify` and `Union` on a private version that copies
+  each node at most once, reads with `Get`, `Lookup`, `LookupPrefix`,
+  `LookupPrefixLPM`, `Contains` and `Size` on the current state, and
+  `Commit` returns the new table. The original table stays unchanged, the
+  transaction panics after `Commit`. Meant for e.g. a BGP session reset,
+  published with an `atomic.Pointer`.
+- `bart.Op` with `OpKeep`, `OpStore` and `OpDelete` for the `Modify`
+  callbacks.
+- `Lite.Txn` (`bart.LiteTxn`): transactions for `Lite`, and `Lite.String`.
+- `Table.AggregatePersist`: aggregation with values. A prefix whose nearest
+  covering prefix has the same value is removed, two siblings with the same
+  value are merged into their parent; every address keeps its lookup, up
+  to values that are equal by an Equal method of `T`, which must be
+  symmetric and transitive. Use it e.g. to build a compact forwarding table
+  from a routing table with few next hops. `Lite.AggregatePersist` is the
+  same without values.
+- `Table.Freeze` returns a `bart.Frozen`, an immutable copy for fast
+  lookups with only `Lookup` and `Contains`: the trie compiled into flat
+  arrays without pointers, with direct pointing over the first 16 bits for
+  an IP version with at least 1,024 prefixes, and a bit in each slot
+  entry that tells whether the node holds a match. On a full Internet
+  table a lookup is about 30% faster than in the `Table` for IPv4
+  addresses that match, about as fast for IPv4 addresses that miss, which
+  rarely get past the top of the trie, and 20-30% faster for IPv6; over
+  the whole table, out of the caches, it is almost twice as fast. The
+  copy needs half the memory for IPv4, two thirds for IPv6; freezing the full IPv4 table takes about 50 ms with
+  pointer values. Meant for large tables read much more often than they
+  change: freeze a snapshot and publish it with an `atomic.Pointer`.
+  `Frozen.Contains` stops at the first match.
+- `Lite.Freeze` returns a `bart.LiteFrozen` with only `Contains`, the same
+  for ACLs: on a full table 9-26% faster than `Lite.Contains` for IPv4 and
+  about 20% for IPv6, with a third of the memory for IPv4; freezing
+  the full IPv4 table takes about 14 ms.
+
+### Tests and benchmarks
+
+Internal, no public API is affected.
+
+- Six fuzz targets check against a simple reference table:
+  `FuzzTableOps` (sequences of in-place and persistent updates,
+  transactions and clones; every older version must stay unchanged),
+  `FuzzTableQueries`, `FuzzTableUnion`, `FuzzTableDifference`,
+  `FuzzLiteAggregate` and `FuzzTableAggregate`. `go test`
+  runs their seed inputs, fuzzing is started by hand, see `fuzz_test.go`.
+  `FuzzFrozen` compares a frozen copy with its table.
+- `BenchmarkCacheSweep` and `BenchmarkCacheSweepSize` show the effect of
+  the CPU caches: the Tier-1 table with growing probe sets, and synthetic
+  IPv6 tables up to 300 MiB, both as throughput and as latency.
+- `BenchmarkTxn`: the batch `sorted` is called `neighbors` now.
+- `TestInlinedHotPath` checks in the assembly that `Lookup` and `Contains`
+  of `Table` and `Frozen` call nothing but the runtime: the whole walk is
+  inlined.
+
+### Deprecated
+
+- `bart.Fast` is deprecated and now a generic type alias for `bart.Table`.
+  Normally, existing code keeps compiling. The alias will be removed in a future release.
+  With Go 1.26 or later, `go fix ./...` replaces `bart.Fast` with `bart.Table`
+  automatically, see the README section "Deprecated: `bart.Fast`".
+
+### Removed
+
+- The code generator (`scripts/gen.go`) and the templates for the table
+  and node methods: with one trie implementation there is nothing left to
+  generate. Internal, no public API is affected.
+
+- The 256-byte child rank cache of `bart.Fast` and its separate node type.
+  These were internal, no public API is affected apart from the deprecation
+  above.
